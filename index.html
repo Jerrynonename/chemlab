@@ -83,7 +83,7 @@ footer a{color:var(--acc);text-decoration:none}
   <button class="pri" id="bBal">配平并可视化</button>
   <button id="bClr">清空</button>
  </div>
- <div class="note">反应物/生成物用 + 分隔，= 或 -&gt; 或 → 作箭头；支持括号 Ca(OH)2、结晶水 CuSO4·5H2O、电荷 Fe^3+；下标直接写数字。</div>
+ <div class="note">反应物/生成物用 + 分隔，= 或 -&gt; 或 → 作箭头；支持括号 Ca(OH)2、结晶水 CuSO4·5H2O、电荷 Fe^3+；下标直接写数字；大小写随便打（h2o、FE2O3、naoh 自动修复为 H2O、Fe2O3、NaOH）。</div>
  <h2>常见反应速填</h2>
  <div class="chips" id="chips"></div>
  <div id="eqOut">—</div>
@@ -96,7 +96,7 @@ footer a{color:var(--acc);text-decoration:none}
  <div class="row">
   <button class="pri" id="bInf">推断生成物与可行性</button>
  </div>
- <div class="note">内置中学常见反应规则库（化合/分解/置换/复分解/燃烧/中和等）；库外组合会如实告知「未收录、无法判定」，不瞎猜。</div>
+ <div class="note">内置初中→大学 150+ 条反应规则库（化合/分解/置换/复分解/燃烧/中和/配位溶解/氧化还原滴定/有机合成等），候选带学段标签；库外组合如实告知「未收录、无法判定」，不瞎猜。</div>
  <div id="inferOut"></div>
 
  <h2>视图与分享</h2>
@@ -171,15 +171,74 @@ function parseBody(s){
 const LT=String.fromCharCode(60),AMP=String.fromCharCode(38);
 const protect=s=>s.replace(/\^(\d*)([+-])/g,(m,n,c)=>'^'+n+(c==='+'?LT:AMP));
 const unprotect=s=>s.split(LT).join('+').split(AMP).join('-');
+/* ---------- 大小写容错：智能修复元素符号 ---------- */
+const EL_W={H:3,C:3,O:3,N:3,Na:3,Cl:3,S:3,Ca:3,Fe:3,Cu:3,K:3,Mg:3,Al:3,Zn:3,Ba:3,Ag:3,Br:3,I:3,Mn:3,Cr:3,P:3,Si:3};
+let COMMON_SIGS=null;
+function sigOfComp(c){return Object.keys(c).sort().map(k=>k+':'+c[k]).join(',');}
+function sigOf(f){return sigOfComp(parseFormula(f));}
+function commonSigs(){
+  if(COMMON_SIGS)return COMMON_SIGS;
+  const list=['CO2','CO','H2O','NaCl','CaCO3','H2SO4','HCl','NaOH','HNO3','NH3','CH4','C2H5OH','CH3COOH','Ca(OH)2','Na2CO3','NaHCO3','CuSO4','Fe2O3','Fe3O4','KMnO4','KClO3','H2O2','SO2','SO3','NO2','NO','AgNO3','BaSO4','AgCl','KCl','CaO','MgO','Al2O3','CuO','ZnO','Na2SO4','K2SO4','AlCl3','FeCl3','FeCl2','CuCl2','ZnCl2','MgCl2','CaCl2','BaCl2','NH4Cl','(NH4)2SO4','Na2SiO3','CaSiO3','HF','SiF4','H2S','Na2S','HI','HBr','PCl3','PCl5','C2H2','C2H4','C6H6','C6H5OH','C6H5Br','C6H5NO2','CH3COONa','CH3COOC2H5','C6H12O6','NaAlO2','Al(OH)3','Fe(OH)3','Fe(OH)2','Cu(OH)2','Mg(OH)2','Zn(OH)2','H2CO3','H2SO3','HClO','NaClO','Ca(ClO)2','Na2O2','Na2O','KOH','Li2O','Mg3N2','CaC2','Ca(HCO3)2','NaHSO4','Na2SO3','NaNO3','NaNO2','K2Cr2O7','CrCl3','MnCl2','H2C2O4','Na2S2O3','Na2S4O6','NaI','KI','KBr','Br2','I2','Cl2','TiCl4','WO3','SiCl4','FeS','Cu2S','CuS','AgBr','Ag2O','HgO','CaSO4','Na2ZnO2','Fe(SCN)3','KSCN','NH4HCO3','NH4NO3','KNO3','K2S','Cu2(OH)2CO3','H3PO4','Na3PO4','CaF2','CaSO4·2H2O','Na2CO3·10H2O','CuSO4·5H2O','CoCl2'];
+  COMMON_SIGS=new Set();
+  list.forEach(f=>{try{COMMON_SIGS.add(sigOf(f));}catch(e){}});
+  if(typeof DB!=='undefined')DB.forEach(e=>{[...e.r,...e.p].forEach(f=>{try{COMMON_SIGS.add(sigOf(f));}catch(e){}});});
+  return COMMON_SIGS;
+}
+function repairBody(body){
+  const cands=[];
+  function rec(i,acc){
+    if(cands.length>200)return;
+    if(i>=body.length){try{const c=parseBody(acc);cands.push({acc,c});}catch(e){}return;}
+    const ch=body[i];
+    if(/[0-9()\[\]]/.test(ch)){rec(i+1,acc+ch);return;}
+    if(/[A-Za-z]/.test(ch)){
+      if(i+1<body.length&&/[A-Za-z]/.test(body[i+1])){
+        const two=body.substr(i,2);
+        const hit=[...ELS].find(e=>e.toLowerCase()===two.toLowerCase());
+        if(hit)rec(i+2,acc+hit);
+      }
+      const one=ch.toUpperCase();
+      if(ELS.has(one))rec(i+1,acc+one);
+    }
+  }
+  rec(0,'');
+  if(!cands.length)return null;
+  const sigs=commonSigs();
+  let best=null,bs=-1;
+  cands.forEach(cd=>{
+    const sig=sigOfComp(cd.c);
+    let s=sigs.has(sig)?1000:0;
+    for(const k in cd.c)if(k!=='__charge')s+=(EL_W[k]||1);
+    if(s>bs){bs=s;best=cd.acc;}
+  });
+  return best;
+}
+function repairWhole(src){
+  let s=src.trim(),charge='';
+  const cm=s.match(/\^(\d*[+-])$/);
+  if(cm){charge=cm[0];s=s.slice(0,cm.index);}
+  const parts=s.split(/[·•]/);
+  const out=[];
+  for(let pi=0;pi<parts.length;pi++){
+    let mult='',body=parts[pi];
+    if(pi>0){const m=body.match(/^(\d+)(.*)$/);if(m){mult=m[1];body=m[2];}}
+    let fixed=null;
+    try{parseBody(body);fixed=body;}catch(e){fixed=repairBody(body);}
+    if(fixed==null)return null;
+    out.push((pi>0?mult:'')+fixed);
+  }
+  return out.join('·')+charge;
+}
+function canon(src){try{parseFormula(src);return src;}catch(e){const r=repairWhole(src);return r||src;}}
 function splitSide(side){
   const out=[];let depth=0,cur='';
   for(const ch of protect(side)){
     if(ch==='('||ch==='[')depth++;
     if(ch===')'||ch===']')depth--;
-    if(ch==='+'&&depth===0){if(cur.trim())out.push(unprotect(cur.trim()));cur='';}
+    if(ch==='+'&&depth===0){if(cur.trim())out.push(canon(unprotect(cur.trim())));cur='';}
     else cur+=ch;
   }
-  if(cur.trim())out.push(unprotect(cur.trim()));
+  if(cur.trim())out.push(canon(unprotect(cur.trim())));
   return out;
 }
 function splitEq(src){
@@ -285,25 +344,145 @@ const DB=[
  {r:['H2','Cl2'],p:['HCl'],cond:'点燃',note:'苍白色火焰'},
  {r:['Fe^3+','OH^-'],p:['Fe(OH)3'],cond:'',note:'红褐色沉淀'},
  {r:['H^+','OH^-'],p:['H2O'],cond:'',note:'中和反应离子式'},
+ /* ---- 高中 ---- */
+ {r:['Na','O2'],p:['Na2O2'],cond:'点燃',note:'高中·过氧化钠',lv:'高中'},
+ {r:['Na','O2'],p:['Na2O'],cond:'常温',note:'高中·氧化钠',lv:'高中'},
+ {r:['Na2O2','H2O'],p:['NaOH','O2'],cond:'',note:'高中·供氧剂',lv:'高中'},
+ {r:['Na2O2','CO2'],p:['Na2CO3','O2'],cond:'',note:'高中·呼吸面具供氧',lv:'高中'},
+ {r:['NaHCO3'],p:['Na2CO3','H2O','CO2'],cond:'加热',note:'高中·小苏打受热',lv:'高中'},
+ {r:['NaHCO3','HCl'],p:['NaCl','H2O','CO2'],cond:'',note:'高中·治胃酸/泡沫灭火',lv:'高中'},
+ {r:['NaHCO3','NaOH'],p:['Na2CO3','H2O'],cond:'',note:'高中·酸式盐转正盐',lv:'高中'},
+ {r:['Cl2','H2O'],p:['HCl','HClO'],cond:'',note:'高中·氯水成分',lv:'高中'},
+ {r:['Cl2','NaOH'],p:['NaCl','NaClO','H2O'],cond:'',note:'高中·尾气吸收/84消毒液',lv:'高中'},
+ {r:['Cl2','Ca(OH)2'],p:['CaCl2','Ca(ClO)2','H2O'],cond:'',note:'高中·漂白粉',lv:'高中'},
+ {r:['MnO2','HCl'],p:['MnCl2','Cl2','H2O'],cond:'加热·浓盐酸',note:'高中·实验室制氯气',lv:'高中'},
+ {r:['Cu','H2SO4'],p:['CuSO4','SO2','H2O'],cond:'加热·浓硫酸',note:'高中·浓硫酸强氧化性',lv:'高中'},
+ {r:['C','H2SO4'],p:['CO2','SO2','H2O'],cond:'加热·浓硫酸',note:'高中·浓硫酸氧化碳',lv:'高中'},
+ {r:['Cu','HNO3'],p:['Cu(NO3)2','NO2','H2O'],cond:'浓硝酸',note:'高中·红棕色气体',lv:'高中'},
+ {r:['Cu','HNO3'],p:['Cu(NO3)2','NO','H2O'],cond:'稀硝酸',note:'高中·无色气体遇空气变棕',lv:'高中'},
+ {r:['NH3','O2'],p:['NO','H2O'],cond:'催化剂·加热',note:'高中·氨催化氧化制硝酸',lv:'高中'},
+ {r:['NH3','HCl'],p:['NH4Cl'],cond:'',note:'高中·白烟',lv:'高中'},
+ {r:['NH4Cl','Ca(OH)2'],p:['CaCl2','NH3','H2O'],cond:'加热',note:'高中·实验室制氨',lv:'高中'},
+ {r:['N2','O2'],p:['NO'],cond:'放电',note:'高中·雷雨发庄稼',lv:'高中'},
+ {r:['NO','O2'],p:['NO2'],cond:'',note:'高中·无色变红棕',lv:'高中'},
+ {r:['NO2','H2O'],p:['HNO3','NO'],cond:'',note:'高中·工业制硝酸',lv:'高中'},
+ {r:['SO2','O2'],p:['SO3'],cond:'催化剂·加热',note:'高中·接触法制硫酸',lv:'高中'},
+ {r:['H2S','O2'],p:['SO2','H2O'],cond:'点燃·O2充足',note:'高中',lv:'高中'},
+ {r:['H2S','O2'],p:['S','H2O'],cond:'点燃·O2不足',note:'高中',lv:'高中'},
+ {r:['SiO2','NaOH'],p:['Na2SiO3','H2O'],cond:'',note:'高中·碱液蚀玻璃',lv:'高中'},
+ {r:['SiO2','HF'],p:['SiF4','H2O'],cond:'',note:'高中·氢氟酸刻玻璃',lv:'高中'},
+ {r:['SiO2','CaCO3'],p:['CaSiO3','CO2'],cond:'高温',note:'高中·制玻璃',lv:'高中'},
+ {r:['SiO2','Na2CO3'],p:['Na2SiO3','CO2'],cond:'高温',note:'高中·制玻璃',lv:'高中'},
+ {r:['SiO2','C'],p:['Si','CO'],cond:'高温',note:'高中·粗硅',lv:'高中'},
+ {r:['Al2O3'],p:['Al','O2'],cond:'电解·熔融',note:'高中·电解炼铝',lv:'高中'},
+ {r:['Al','NaOH','H2O'],p:['NaAlO2','H2'],cond:'',note:'高中·铝溶于强碱',lv:'高中'},
+ {r:['Al','Fe2O3'],p:['Al2O3','Fe'],cond:'高温',note:'高中·铝热反应焊钢轨',lv:'高中'},
+ {r:['AlCl3','NH3','H2O'],p:['Al(OH)3','NH4Cl'],cond:'氨水',note:'高中·制氢氧化铝',lv:'高中'},
+ {r:['Al(OH)3','NaOH'],p:['NaAlO2','H2O'],cond:'',note:'高中·两性氢氧化物',lv:'高中'},
+ {r:['Al(OH)3','HCl'],p:['AlCl3','H2O'],cond:'',note:'高中·两性',lv:'高中'},
+ {r:['NaAlO2','CO2','H2O'],p:['Al(OH)3','NaHCO3'],cond:'CO2过量',note:'高中·偏铝酸盐通CO2',lv:'高中'},
+ {r:['Fe','Cl2'],p:['FeCl3'],cond:'点燃',note:'高中·氯气强氧化显+3',lv:'高中'},
+ {r:['FeCl3','Fe'],p:['FeCl2'],cond:'',note:'高中·归中',lv:'高中'},
+ {r:['FeCl2','Cl2'],p:['FeCl3'],cond:'',note:'高中·亚铁被氧化',lv:'高中'},
+ {r:['FeCl3','NaOH'],p:['Fe(OH)3','NaCl'],cond:'',note:'高中·红褐色沉淀',lv:'高中'},
+ {r:['FeSO4','NaOH'],p:['Fe(OH)2','Na2SO4'],cond:'隔绝空气',note:'高中·白色沉淀',lv:'高中'},
+ {r:['Fe(OH)2','O2','H2O'],p:['Fe(OH)3'],cond:'',note:'高中·白→灰绿→红褐',lv:'高中'},
+ {r:['FeCl3','KSCN'],p:['Fe(SCN)3','KCl'],cond:'',note:'高中·血红色检验Fe3+',lv:'高中'},
+ {r:['NaCl','H2O'],p:['NaOH','H2','Cl2'],cond:'电解·饱和食盐水',note:'高中·氯碱工业',lv:'高中'},
+ {r:['CaC2','H2O'],p:['Ca(OH)2','C2H2'],cond:'',note:'高中·电石制乙炔',lv:'高中'},
+ {r:['C2H4','Br2'],p:['C2H4Br2'],cond:'',note:'高中·乙烯加成褪色',lv:'高中'},
+ {r:['C2H2','Br2'],p:['C2H2Br4'],cond:'足量溴',note:'高中·乙炔加成',lv:'高中'},
+ {r:['C2H4','H2O'],p:['C2H5OH'],cond:'催化剂·加热加压',note:'高中·乙烯水化制酒精',lv:'高中'},
+ {r:['C6H6','Br2'],p:['C6H5Br','HBr'],cond:'FeBr3催化',note:'高中·苯溴代',lv:'高中'},
+ {r:['C6H6','HNO3'],p:['C6H5NO2','H2O'],cond:'浓硫酸·加热',note:'高中·硝基苯',lv:'高中'},
+ {r:['C2H5OH','O2'],p:['CH3CHO','H2O'],cond:'Cu催化·加热',note:'高中·醇催化氧化',lv:'高中'},
+ {r:['CH3COOH','C2H5OH'],p:['CH3COOC2H5','H2O'],cond:'浓硫酸·加热',note:'高中·酯化反应',lv:'高中'},
+ {r:['CH3COOH','NaOH'],p:['CH3COONa','H2O'],cond:'',note:'高中·弱酸中和',lv:'高中'},
+ {r:['C6H12O6'],p:['C2H5OH','CO2'],cond:'酒化酶',note:'高中·葡萄糖发酵',lv:'高中'},
+ /* ---- 大学 ---- */
+ {r:['Mg','N2'],p:['Mg3N2'],cond:'点燃',note:'大学·氮化镁',lv:'大学'},
+ {r:['Mg3N2','H2O'],p:['Mg(OH)2','NH3'],cond:'',note:'大学·氮化物水解',lv:'大学'},
+ {r:['Li','O2'],p:['Li2O'],cond:'点燃',note:'大学·碱金属差异',lv:'大学'},
+ {r:['Ca','H2O'],p:['Ca(OH)2','H2'],cond:'',note:'大学',lv:'大学'},
+ {r:['AgNO3','NaCl'],p:['AgCl','NaNO3'],cond:'',note:'大学·沉淀滴定基础',lv:'大学'},
+ {r:['AgNO3','KBr'],p:['AgBr','KNO3'],cond:'',note:'大学·淡黄沉淀',lv:'大学'},
+ {r:['AgNO3','KI'],p:['AgI','KNO3'],cond:'',note:'大学·黄色沉淀',lv:'大学'},
+ {r:['AgCl','NH3'],p:['Ag(NH3)2Cl'],cond:'氨水',note:'大学·银氨配离子溶解',lv:'大学'},
+ {r:['CuSO4','NH3'],p:['Cu(NH3)4SO4'],cond:'过量氨水',note:'大学·深蓝色铜氨配离子',lv:'大学'},
+ {r:['Zn(OH)2','NaOH'],p:['Na2ZnO2','H2O'],cond:'',note:'大学·锌两性',lv:'大学'},
+ {r:['Zn','NaOH'],p:['Na2ZnO2','H2'],cond:'',note:'大学·锌溶于强碱',lv:'大学'},
+ {r:['Ag2O'],p:['Ag','O2'],cond:'加热',note:'大学·氧化银热分解',lv:'大学'},
+ {r:['KMnO4','HCl'],p:['KCl','MnCl2','Cl2','H2O'],cond:'浓盐酸',note:'大学·高锰酸钾氧化氯离子',lv:'大学'},
+ {r:['KMnO4','H2C2O4','H2SO4'],p:['K2SO4','MnSO4','CO2','H2O'],cond:'加热',note:'大学·草酸标定高锰酸钾',lv:'大学'},
+ {r:['KMnO4','FeSO4','H2SO4'],p:['K2SO4','MnSO4','Fe2(SO4)3','H2O'],cond:'',note:'大学·亚铁滴定',lv:'大学'},
+ {r:['K2Cr2O7','HCl'],p:['KCl','CrCl3','Cl2','H2O'],cond:'浓盐酸·加热',note:'大学·重铬酸钾氧化',lv:'大学'},
+ {r:['I2','Na2S2O3'],p:['NaI','Na2S4O6'],cond:'',note:'大学·碘量法',lv:'大学'},
+ {r:['Cl2','KBr'],p:['KCl','Br2'],cond:'',note:'大学·卤素置换顺序',lv:'大学'},
+ {r:['Br2','KI'],p:['KBr','I2'],cond:'',note:'大学·卤素置换',lv:'大学'},
+ {r:['Na2S2O3','HCl'],p:['NaCl','S','SO2','H2O'],cond:'',note:'大学·硫代硫酸盐酸歧化',lv:'大学'},
+ {r:['Cu','FeCl3'],p:['CuCl2','FeCl2'],cond:'',note:'大学·刻蚀电路板',lv:'大学'},
+ {r:['H2S','CuSO4'],p:['CuS','H2SO4'],cond:'',note:'大学·极小Ksp沉淀',lv:'大学'},
+ {r:['Hg','S'],p:['HgS'],cond:'研磨',note:'大学·汞泄漏处理',lv:'大学'},
+ {r:['TiCl4','Mg'],p:['Ti','MgCl2'],cond:'高温·Ar保护',note:'大学·Kroll法炼钛',lv:'大学'},
+ {r:['WO3','H2'],p:['W','H2O'],cond:'高温',note:'大学·氢还原钨',lv:'大学'},
+ {r:['SiCl4','H2'],p:['Si','HCl'],cond:'高温',note:'大学·西门子法多晶硅',lv:'大学'},
+ {r:['UF6','Mg'],p:['U','MgF2'],cond:'高温',note:'大学·铀还原',lv:'大学'},
+ {r:['Xe','F2'],p:['XeF2'],cond:'加热',note:'大学·稀有气体化合物',lv:'大学'},
+ {r:['B2O3','Mg'],p:['B','MgO'],cond:'高温',note:'大学·镁还原硼',lv:'大学'},
+ {r:['BF3','NH3'],p:['BF3·NH3'],cond:'',note:'大学·路易斯酸碱加合',lv:'大学'},
+ {r:['NaH','H2O'],p:['NaOH','H2'],cond:'',note:'大学·氢化物供氢',lv:'大学'},
+ {r:['Na','NH3'],p:['NaNH2','H2'],cond:'液氨·Fe催化',note:'大学·氨基钠',lv:'大学'},
+ {r:['PCl3','Cl2'],p:['PCl5'],cond:'',note:'大学',lv:'大学'},
+ {r:['PCl5','H2O'],p:['H3PO4','HCl'],cond:'完全水解',note:'大学',lv:'大学'},
+ {r:['SOCl2','H2O'],p:['SO2','HCl'],cond:'',note:'大学·氯化亚砜水解',lv:'大学'},
+ {r:['N2O4'],p:['NO2'],cond:'加热',note:'大学·二聚平衡',lv:'大学'},
+ {r:['CH4','Cl2'],p:['CH3Cl','HCl'],cond:'光照',note:'大学·自由基取代',lv:'大学'},
+ {r:['C2H4','HBr'],p:['C2H5Br'],cond:'',note:'大学·马氏加成',lv:'大学'},
+ {r:['C2H2','H2O'],p:['CH3CHO'],cond:'HgSO4催化',note:'大学·库切洛夫反应',lv:'大学'},
+ {r:['C2H5OH'],p:['C2H4','H2O'],cond:'浓硫酸·170℃',note:'大学·消去反应',lv:'大学'},
+ {r:['C2H5OH','HBr'],p:['C2H5Br','H2O'],cond:'加热',note:'大学·亲核取代',lv:'大学'},
+ {r:['C6H5OH','NaOH'],p:['C6H5ONa','H2O'],cond:'',note:'大学·酚酸性',lv:'大学'},
+ {r:['C6H5OH','Br2'],p:['C6H2Br3OH','HBr'],cond:'溴水',note:'大学·三溴苯酚白沉',lv:'大学'},
+ {r:['CH3CHO','H2'],p:['C2H5OH'],cond:'Ni催化',note:'大学·醛加氢',lv:'大学'},
+ {r:['CH3CHO','O2'],p:['CH3COOH'],cond:'催化剂',note:'大学·醛氧化',lv:'大学'},
+ {r:['HCHO','O2'],p:['HCOOH'],cond:'催化剂',note:'大学',lv:'大学'},
+ {r:['C6H12O6','O2'],p:['CO2','H2O'],cond:'酶/缓慢氧化',note:'大学·呼吸作用',lv:'大学'},
+ {r:['CH3COOC2H5','NaOH'],p:['CH3COONa','C2H5OH'],cond:'加热',note:'大学·酯碱性水解',lv:'大学'},
+ {r:['C6H5NH2','HCl'],p:['C6H5NH3Cl'],cond:'',note:'大学·苯胺成盐',lv:'大学'},
+ {r:['NH4NO3'],p:['N2O','H2O'],cond:'加热',note:'大学·硝酸铵分解',lv:'大学'},
+ {r:['NH4NO2'],p:['N2','H2O'],cond:'加热',note:'大学·归中分解',lv:'大学'},
+ {r:['NaNO3'],p:['NaNO2','O2'],cond:'加热',note:'大学',lv:'大学'},
+ {r:['NaNO2','NH4Cl'],p:['NaCl','N2','H2O'],cond:'加热',note:'大学·实验室制氮气',lv:'大学'},
+ {r:['H2O2','Cl2'],p:['HCl','O2'],cond:'',note:'大学·过氧化氢还原性',lv:'大学'},
+ {r:['Na2SO3','H2SO4'],p:['Na2SO4','SO2','H2O'],cond:'',note:'大学·实验室制SO2',lv:'大学'},
+ {r:['CuS','HNO3'],p:['Cu(NO3)2','S','NO','H2O'],cond:'稀硝酸',note:'大学·硫化物氧化溶解',lv:'大学'},
+ {r:['FeS','HCl'],p:['FeCl2','H2S'],cond:'',note:'大学·实验室制硫化氢',lv:'大学'},
+ {r:['CaF2','H2SO4'],p:['CaSO4','HF'],cond:'加热·浓硫酸',note:'大学·制氢氟酸',lv:'大学'},
+ {r:['Na2O2','H2SO4'],p:['Na2SO4','H2O2'],cond:'冷稀硫酸',note:'大学·制过氧化氢',lv:'大学'},
+ {r:['BaO2','H2SO4'],p:['BaSO4','H2O2'],cond:'',note:'大学·过氧化钡法',lv:'大学'},
+ {r:['KClO3','HCl'],p:['KCl','Cl2','H2O'],cond:'浓盐酸',note:'大学·归中制氯',lv:'大学'},
+ {r:['CoCl2','NH3'],p:['Co(NH3)6Cl2'],cond:'过量氨水',note:'大学·钴氨配合物',lv:'大学'},
+ {r:['Ni','CO'],p:['Ni(CO)4'],cond:'常温',note:'大学·蒙德法提纯镍',lv:'大学'},
+ {r:['Ni(CO)4'],p:['Ni','CO'],cond:'加热',note:'大学·羰基镍分解',lv:'大学'},
 ];
 const keyOf=a=>a.slice().sort().join('|');
 function infer(src){
   const s=src.replace(/->|→|＝/g,'=');
   let reactants,products=null;
   if(s.includes('=')){const [l,r]=splitEq(src);reactants=l;products=r;}
-  else reactants=splitSide(s);
+  else reactants=splitSide(s).map(canon);
   const out=[];
   if(products){
     const b=balance(reactants,products);
     if(b.err)return {list:[],msg:'给定两边无法配平：'+b.err};
-    return {list:[{L:reactants,R:products,coef:b.coef,cond:'',note:'用户给定，已验证可配平'}],msg:''};
+    return {list:[{L:reactants,R:products,coef:b.coef,cond:'',note:'用户给定，已验证可配平',lv:'验证'}],msg:''};
   }
   const k=keyOf(reactants);
-  DB.forEach(e=>{if(keyOf(e.r)===k)out.push({L:e.r,R:e.p,cond:e.cond,note:e.note});});
+  DB.forEach(e=>{if(keyOf(e.r)===k)out.push({L:e.r,R:e.p,cond:e.cond,note:e.note,lv:e.lv||'初中'});});
   let hc=false;
   if(reactants.length===1){try{const ks=Object.keys(parseFormula(reactants[0])).filter(k=>k!=='__charge');hc=ks.includes('C')&&ks.includes('H')&&ks.every(k=>['C','H','O'].includes(k));}catch(e){}}
   if(hc&&!out.length){
-    out.push({L:[reactants[0],'O2'],R:['CO2','H2O'],cond:'点燃',note:'烃/含氧衍生物完全燃烧通式'});
+    out.push({L:[reactants[0],'O2'],R:['CO2','H2O'],cond:'点燃',note:'烃/含氧衍生物完全燃烧通式',lv:'通用'});
   }
   if(!out.length)return {list:[],msg:'规则库未收录该组合：无法判定能否反应（内置库覆盖中学常见反应，库外不瞎猜）。可尝试补全生成物后用「配平」验证元素守恒。'};
   out.forEach(c=>{const b=balance(c.L,c.R);c.coef=b.err?null:b.coef;c.err=b.err;});
@@ -410,6 +589,7 @@ function doBalance(src){
   let L,R;
   try{[L,R]=splitEq(src);}catch(e){showMsg(e.message,true);$('eqOut').textContent='—';$('badges').innerHTML='';$('atomTbl').hidden=true;return;}
   if(!L.length||!R.length){showMsg('两边都要有物质',true);return;}
+  L=L.map(canon);R=R.map(canon);
   let b;
   try{b=balance(L,R);}catch(e){showMsg('解析失败：'+e.message,true);return;}
   if(b.err){showMsg(b.err,true);$('eqOut').textContent='—';$('badges').innerHTML='<span class="badge bad">不成立</span>';$('atomTbl').hidden=true;cur=null;return;}
@@ -428,7 +608,7 @@ function doInfer(){
   if(res.msg&&!res.list.length){box.innerHTML='<div class="cand"><div class="t">判定</div><div class="e" style="font-size:13px;color:var(--warn)">'+res.msg+'</div></div>';return;}
   box.innerHTML=res.list.map((c,i)=>{
     const eq=c.coef?eqHTML(c.L,c.R,c.coef,'→'):(c.L.join(' + ')+' → '+c.R.join(' + '));
-    return '<div class="cand"><div class="t">'+(c.cond?'条件：'+c.cond+' · ':'')+c.note+(c.err?' · '+c.err:'')+'</div><div class="e">'+eq+'</div><button data-i="'+i+'">载入并配平</button></div>';
+    return '<div class="cand"><div class="t">'+(c.lv?'['+c.lv+'] ':'')+(c.cond?'条件：'+c.cond+' · ':'')+c.note+(c.err?' · '+c.err:'')+'</div><div class="e">'+eq+'</div><button data-i="'+i+'">载入并配平</button></div>';
   }).join('');
   box.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{
     const c=res.list[+btn.dataset.i];
@@ -436,8 +616,9 @@ function doInfer(){
     $('eqIn').value=src;doBalance(src);
   }));
 }
-const CHIPS=['Fe+O2=Fe3O4','H2+O2=H2O','CH4+O2=CO2+H2O','CaCO3=CaO+CO2','HCl+NaOH=NaCl+H2O','Fe+CuSO4=FeSO4+Cu','KMnO4=K2MnO4+MnO2+O2','CO2+Ca(OH)2=CaCO3+H2O','CuSO4·5H2O=CuSO4+H2O','Fe^3++OH^-=Fe(OH)3'];
-CHIPS.forEach(c=>{const b=document.createElement('button');b.textContent=c;b.addEventListener('click',()=>{$('eqIn').value=c;doBalance(c);});$('chips').appendChild(b);});
+const CHIPS=['Fe+O2=Fe3O4','H2+O2=H2O','CH4+O2=CO2+H2O','CaCO3=CaO+CO2','HCl+NaOH=NaCl+H2O','Fe+CuSO4=FeSO4+Cu','KMnO4=K2MnO4+MnO2+O2','CO2+Ca(OH)2=CaCO3+H2O','CuSO4·5H2O=CuSO4+H2O','Fe^3++OH^-=Fe(OH)3','fe+o2=fe3o4','naoh+hcl=nacl+h2o'];
+const CHIP_LABEL={'fe+o2=fe3o4':'fe+o2=fe3o4（小写也行）','naoh+hcl=nacl+h2o':'naoh+hcl=nacl+h2o（全小写）'};
+CHIPS.forEach(c=>{const b=document.createElement('button');b.textContent=CHIP_LABEL[c]||c;b.addEventListener('click',()=>{$('eqIn').value=c;doBalance(c);});$('chips').appendChild(b);});
 $('bBal').addEventListener('click',()=>doBalance($('eqIn').value));
 $('bClr').addEventListener('click',()=>{$('eqIn').value='';$('eqOut').textContent='—';$('badges').innerHTML='';$('atomTbl').hidden=true;showMsg('');atoms=[];cur=null;});
 $('bInf').addEventListener('click',doInfer);
