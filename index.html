@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>化学方程式实验室 ChemLab · 配平与反应推断</title>
+<style>
+:root{--bg:#0b1020;--panel:#121a33;--line:#243056;--txt:#e8ecff;--dim:#8fa0c9;--acc:#4cc9f0;--acc2:#f72585;--ok:#3ddc97;--warn:#ffb454;--bad:#ff5d73}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:flex;background:var(--bg);color:var(--txt);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+#stage{position:relative;flex:1;min-width:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;left:12px;top:10px;font-size:12px;color:var(--dim);background:rgba(11,16,32,.72);border:1px solid var(--line);border-radius:8px;padding:4px 10px;pointer-events:none}
+#panelBtn{display:none;position:absolute;right:12px;top:12px;z-index:5;background:var(--panel);color:var(--acc);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+#tip{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--dim);background:rgba(11,16,32,.72);border:1px solid var(--line);border-radius:8px;padding:4px 10px;pointer-events:none}
+aside{flex:0 0 400px;overflow-y:auto;border-left:1px solid var(--line);background:var(--panel);padding:16px 16px 28px}
+h1{font-size:19px;letter-spacing:.5px}
+h1 b{color:var(--acc)}
+.sub{color:var(--dim);font-size:12px;margin:2px 0 12px}
+h2{font-size:13px;color:var(--acc);margin:16px 0 8px;border-bottom:1px solid var(--line);padding-bottom:5px}
+button{background:#1a2444;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.pri{background:linear-gradient(135deg,#1f6feb,#4cc9f0);border:none;color:#fff;font-weight:600}
+button.pri:hover{filter:brightness(1.12);color:#fff}
+input,textarea,select{width:100%;background:#0d1430;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:14px;font-family:Consolas,"Microsoft YaHei",monospace}
+input:focus,textarea:focus{outline:none;border-color:var(--acc)}
+.row{display:flex;gap:8px;margin:8px 0}
+.row button{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:12px;padding:4px 9px;border-radius:999px}
+#eqOut{background:#0d1430;border:1px solid var(--line);border-radius:10px;padding:14px 12px;margin-top:10px;font-size:19px;text-align:center;letter-spacing:.5px;min-height:56px;font-family:Consolas,"Microsoft YaHei",monospace}
+#eqOut .coef{color:var(--acc);font-weight:700}
+#eqOut .op{color:var(--dim);margin:0 6px}
+#eqOut .arrow{color:var(--acc2);margin:0 8px;font-weight:700}
+#eqOut sub{font-size:.62em}
+.badge{display:inline-block;font-size:12px;border-radius:999px;padding:2px 10px;margin:8px 6px 0 0;border:1px solid var(--line);color:var(--dim)}
+.badge.ok{color:var(--ok);border-color:var(--ok)}
+.badge.warn{color:var(--warn);border-color:var(--warn)}
+.badge.bad{color:var(--bad);border-color:var(--bad)}
+#msg{font-size:13px;color:var(--dim);margin-top:8px;white-space:pre-wrap}
+#msg.err{color:var(--bad)}
+#inferOut{margin-top:10px}
+.cand{background:#0d1430;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.cand .t{font-size:12px;color:var(--acc);margin-bottom:4px}
+.cand .e{font-size:16px;font-family:Consolas,monospace}
+.cand .e sub{font-size:.62em}
+.cand .e .coef{color:var(--acc);font-weight:700}
+.cand .e .arrow{color:var(--acc2);margin:0 6px}
+.cand button{margin-top:6px;font-size:12px;padding:3px 10px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:center}
+th{color:var(--acc);font-weight:600}
+td.ok{color:var(--ok)}
+.note{font-size:12px;color:var(--dim);margin-top:6px}
+footer{margin-top:18px;font-size:12px;color:var(--dim)}
+footer a{color:var(--acc);text-decoration:none}
+@media(max-width:860px){
+ body{flex-direction:column}
+ aside{flex:0 0 46%;border-left:none;border-top:1px solid var(--line)}
+ #panelBtn{display:block}
+ body.panelHide aside{display:none}
+ #tip{display:none}
+ input,textarea,select,button{font-size:16px}
+ #eqOut{font-size:17px}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+ <canvas id="cv"></canvas>
+ <div id="hud">原子可视化</div>
+ <button id="panelBtn">面板</button>
+ <div id="tip">触摸：单指旋转视角 · 双指捏合缩放 · 面板按钮收起侧栏</div>
+</div>
+<aside>
+ <h1>化学方程式实验室 <b>ChemLab</b></h1>
+ <div class="sub">自动配平 · 反应可行性推断 · 原子可视化 — 零依赖单文件</div>
+
+ <h2>方程式（自己写）</h2>
+ <textarea id="eqIn" rows="2" placeholder="如 Fe+O2=Fe3O4 或 H2+O2->H2O">H2+O2=H2O</textarea>
+ <div class="row">
+  <button class="pri" id="bBal">配平并可视化</button>
+  <button id="bClr">清空</button>
+ </div>
+ <div class="note">反应物/生成物用 + 分隔，= 或 -&gt; 或 → 作箭头；支持括号 Ca(OH)2、结晶水 CuSO4·5H2O、电荷 Fe^3+；下标直接写数字。</div>
+ <h2>常见反应速填</h2>
+ <div class="chips" id="chips"></div>
+ <div id="eqOut">—</div>
+ <div id="badges"></div>
+ <div id="msg"></div>
+ <table id="atomTbl" hidden></table>
+
+ <h2>反应推断（给一边，推另一边）</h2>
+ <input id="infIn" placeholder="只写反应物，如 Fe+O2 或 CaCO3" value="Fe+O2">
+ <div class="row">
+  <button class="pri" id="bInf">推断生成物与可行性</button>
+ </div>
+ <div class="note">内置中学常见反应规则库（化合/分解/置换/复分解/燃烧/中和等）；库外组合会如实告知「未收录、无法判定」，不瞎猜。</div>
+ <div id="inferOut"></div>
+
+ <h2>视图与分享</h2>
+ <div class="row">
+  <button id="bShot">截图 PNG</button>
+  <button id="bLink">复制种子链接</button>
+  <button id="bReset">复位视角</button>
+ </div>
+
+ <footer>
+  文献与致敬：
+  <a href="https://github.com/bjodah/chempy" target="_blank">bjodah/chempy</a>（660★）·
+  <a href="https://github.com/rdkit/rdkit" target="_blank">rdkit/rdkit</a>（3760★）·
+  <a href="https://github.com/lmmentel/mendeleev" target="_blank">lmmentel/mendeleev</a>（311★）<br>
+  MIT License · <a href="https://github.com/Jerrynonename/chemlab" target="_blank">github.com/Jerrynonename/chemlab</a>
+ </footer>
+</aside>
+<script>
+'use strict';
+/* ---------- 基础工具 ---------- */
+const $=id=>document.getElementById(id);
+const gcd=(a,b)=>{a=Math.abs(a);b=Math.abs(b);while(b){[a,b]=[b,a%b];}return a||1;};
+const lcm=(a,b)=>a/gcd(a,b)*b;
+function gcdAll(v){return v.reduce((g,x)=>gcd(g,x),0);}
+/* 精确分数 [n,d] */
+const fAdd=(a,b)=>[a[0]*b[1]+b[0]*a[1],a[1]*b[1]];
+const fMul=(a,b)=>[a[0]*b[0],a[1]*b[1]];
+const fNeg=a=>[-a[0],a[1]];
+function fSimp(a){const g=gcd(a[0],a[1])||1;let n=a[0]/g,d=a[1]/g;if(d<0){n=-n;d=-d;}return [n,d];}
+
+/* ---------- 化学式解析 ---------- */
+const ELS=new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' '));
+function parseFormula(src){
+  let s=src.trim();
+  let charge=0;
+  const cm=s.match(/\^(\d*)([+-])$/);
+  if(cm){charge=(cm[1]?+cm[1]:1)*(cm[2]==='+'?1:-1);s=s.slice(0,cm.index);}
+  s=s.replace(/[·•]/g,'.');
+  const parts=s.split('.');
+  const total={};
+  parts.forEach((part,pi)=>{
+    let mult=1,body=part;
+    if(pi>0){const m=part.match(/^(\d+)(.*)$/);if(m){mult=+m[1];body=m[2];}else{mult=1;}}
+    const comp=parseBody(body);
+    for(const k in comp)total[k]=(total[k]||0)+comp[k]*mult;
+  });
+  if(charge)total.__charge=(total.__charge||0)+charge;
+  return total;
+}
+function parseBody(s){
+  let i=0;
+  function num(){let n='';while(i<s.length&&/\d/.test(s[i]))n+=s[i++];return n?+n:1;}
+  function group(close){
+    const out={};
+    while(i<s.length){
+      const c=s[i];
+      if(c==='('||c==='['){i++;const inner=group(c==='('?')':']');const m=num();for(const k in inner)out[k]=(out[k]||0)+inner[k]*m;}
+      else if(c===')'||c===']'){if(close&&c===close){i++;return out;}throw new Error('括号不匹配');}
+      else if(/[A-Z]/.test(c)){
+        let el=c;i++;
+        if(i<s.length&&/[a-z]/.test(s[i])){el+=s[i++];}
+        if(!ELS.has(el))throw new Error('未知元素 '+el);
+        const n=num();out[el]=(out[el]||0)+n;
+      }
+      else throw new Error('无法解析字符 '+c);
+    }
+    if(close)throw new Error('缺少 '+close);
+    return out;
+  }
+  return group(null);
+}
+const LT=String.fromCharCode(60),AMP=String.fromCharCode(38);
+const protect=s=>s.replace(/\^(\d*)([+-])/g,(m,n,c)=>'^'+n+(c==='+'?LT:AMP));
+const unprotect=s=>s.split(LT).join('+').split(AMP).join('-');
+function splitSide(side){
+  const out=[];let depth=0,cur='';
+  for(const ch of protect(side)){
+    if(ch==='('||ch==='[')depth++;
+    if(ch===')'||ch===']')depth--;
+    if(ch==='+'&&depth===0){if(cur.trim())out.push(unprotect(cur.trim()));cur='';}
+    else cur+=ch;
+  }
+  if(cur.trim())out.push(unprotect(cur.trim()));
+  return out;
+}
+function splitEq(src){
+  const s=src.replace(/->|→|＝/g,'=');
+  const parts=s.split('=');
+  if(parts.length!==2)throw new Error('需要一个箭头（= 或 ->）分隔反应物与生成物');
+  return [splitSide(parts[0]),splitSide(parts[1])];
+}
+
+/* ---------- 配平：有理数零空间 ---------- */
+function balance(L,R){
+  const comps=[...L,...R].map(parseFormula);
+  const keys=[];comps.forEach(c=>{for(const k in c)if(!keys.includes(k))keys.push(k);});
+  const n=comps.length;
+  const A=keys.map(k=>comps.map((c,j)=>{
+    const v=c[k]||0;return [j<L.length?v:-v,1];
+  }));
+  /* 高斯-约当消元（分数） */
+  const rows=A.map(r=>r.slice());
+  const pivots=[];let r=0;
+  for(let c=0;c<n&&r<rows.length;c++){
+    let p=-1;for(let i=r;i<rows.length;i++)if(rows[i][c][0]!==0){p=i;break;}
+    if(p<0)continue;
+    [rows[r],rows[p]]=[rows[p],rows[r]];
+    const pv=rows[r][c];
+    rows[r]=rows[r].map(x=>fSimp(fMul(x,[pv[1],pv[0]])));
+    for(let i=0;i<rows.length;i++)if(i!==r&&rows[i][c][0]!==0){
+      const f=rows[i][c];
+      rows[i]=rows[i].map((x,j)=>fSimp(fAdd(x,fNeg(fMul(f,rows[r][j])))));
+    }
+    pivots.push(c);r++;
+  }
+  const free=[];for(let c=0;c<n;c++)if(!pivots.includes(c))free.push(c);
+  if(free.length!==1)return {err:free.length===0?'方程只有零解：两边元素对不上，反应式不成立':'自由度 '+free.length+'：方程欠定（多解），请补全物质'};
+  const x=new Array(n).fill([0,1]);x[free[0]]=[1,1];
+  for(let i=pivots.length-1;i>=0;i--){
+    const c=pivots[i];let v=[0,1];
+    for(let j=c+1;j<n;j++)v=fAdd(v,fMul(fNeg(rows[i][j]),x[j]));
+    x[c]=fSimp(v);
+  }
+  let d=1;x.forEach(f=>{d=lcm(d,f[1]);});
+  let coef=x.map(f=>f[0]*(d/f[1]));
+  if(coef.some(v=>v<=0))return {err:'配平系数出现非正数：该写法不构成有效反应'};
+  const g=gcdAll(coef);coef=coef.map(v=>v/g);
+  return {coef,keys,comps,L:L.length};
+}
+
+/* ---------- 渲染 ---------- */
+function fmtFormula(f){
+  return f.replace(/\^(\d*[+-])/g,(m,c)=>'<sup>'+c+'</sup>').replace(/([A-Za-z)\]])(\d+)/g,'$1<sub>$2</sub>').replace(/·(\d+)/g,'·$1');
+}
+function eqHTML(L,R,coef,arrow){
+  const n=L.length;
+  const side=(arr,off)=>arr.map((f,i)=>(coef[off+i]>1?'<span class="coef">'+coef[off+i]+'</span>':'')+fmtFormula(f)).join('<span class="op">+</span>');
+  return side(L,0)+'<span class="arrow">'+(arrow||'＝')+'</span>'+side(R,n);
+}
+function reactionType(L,R){
+  if(L.length>=2&&R.length===1)return '化合反应';
+  if(L.length===1&&R.length>=2)return '分解反应';
+  const single=(f)=>{const c=parseFormula(f);const ks=Object.keys(c).filter(k=>k!=='__charge');return ks.length===1;};
+  if(L.length===2&&R.length===2&&L.some(single)&&R.some(single))return '置换反应';
+  if(L.length===2&&R.length===2&&L.every(f=>!single(f))&&R.every(f=>!single(f)))return '复分解反应';
+  if(L.includes('O2')&&R.includes('CO2')&&R.includes('H2O'))return '燃烧（氧化）反应';
+  if(L.includes('O2'))return '氧化反应';
+  return '其他/氧化还原待判定';
+}
+
+/* ---------- 内置反应规则库（中学常见，教学用途） ---------- */
+const DB=[
+ {r:['Fe','O2'],p:['Fe3O4'],cond:'点燃',note:'铁在氧气中燃烧，火星四射'},
+ {r:['Mg','O2'],p:['MgO'],cond:'点燃',note:'耀眼白光'},
+ {r:['Al','O2'],p:['Al2O3'],cond:'点燃/常温氧化膜',note:'致密氧化膜'},
+ {r:['Cu','O2'],p:['CuO'],cond:'加热',note:'红色变黑'},
+ {r:['H2','O2'],p:['H2O'],cond:'点燃',note:'淡蓝色火焰'},
+ {r:['C','O2'],p:['CO2'],cond:'点燃·O2充足',note:'完全燃烧'},
+ {r:['C','O2'],p:['CO'],cond:'点燃·O2不足',note:'不完全燃烧'},
+ {r:['S','O2'],p:['SO2'],cond:'点燃',note:'蓝紫色火焰'},
+ {r:['P','O2'],p:['P2O5'],cond:'点燃',note:'大量白烟'},
+ {r:['N2','H2'],p:['NH3'],cond:'高温高压·催化剂',note:'合成氨'},
+ {r:['CaO','H2O'],p:['Ca(OH)2'],cond:'',note:'放热'},
+ {r:['CO2','H2O'],p:['H2CO3'],cond:'',note:'碳酸不稳定'},
+ {r:['CaCO3'],p:['CaO','CO2'],cond:'高温',note:'工业制生石灰'},
+ {r:['H2O2'],p:['H2O','O2'],cond:'MnO2催化',note:'实验室制氧'},
+ {r:['KClO3'],p:['KCl','O2'],cond:'MnO2·加热',note:'实验室制氧'},
+ {r:['KMnO4'],p:['K2MnO4','MnO2','O2'],cond:'加热',note:'实验室制氧'},
+ {r:['H2O'],p:['H2','O2'],cond:'通电',note:'电解水'},
+ {r:['Zn','H2SO4'],p:['ZnSO4','H2'],cond:'稀硫酸',note:'实验室制氢'},
+ {r:['Fe','HCl'],p:['FeCl2','H2'],cond:'',note:'铁置换显+2价'},
+ {r:['Fe','CuSO4'],p:['FeSO4','Cu'],cond:'',note:'湿法炼铜'},
+ {r:['Cu','AgNO3'],p:['Cu(NO3)2','Ag'],cond:'',note:'铜置换银'},
+ {r:['HCl','NaOH'],p:['NaCl','H2O'],cond:'',note:'中和反应'},
+ {r:['H2SO4','NaOH'],p:['Na2SO4','H2O'],cond:'',note:'中和反应'},
+ {r:['CaCO3','HCl'],p:['CaCl2','H2O','CO2'],cond:'',note:'实验室制CO2'},
+ {r:['Na2CO3','HCl'],p:['NaCl','H2O','CO2'],cond:'',note:'泡沫灭火器原理'},
+ {r:['CO2','Ca(OH)2'],p:['CaCO3','H2O'],cond:'',note:'石灰水变浑浊'},
+ {r:['CO2','NaOH'],p:['Na2CO3','H2O'],cond:'',note:'吸收CO2'},
+ {r:['CH4','O2'],p:['CO2','H2O'],cond:'点燃',note:'天然气燃烧'},
+ {r:['C2H5OH','O2'],p:['CO2','H2O'],cond:'点燃',note:'酒精燃烧'},
+ {r:['Fe2O3','CO'],p:['Fe','CO2'],cond:'高温',note:'高炉炼铁'},
+ {r:['CuO','H2'],p:['Cu','H2O'],cond:'加热',note:'氢气还原氧化铜'},
+ {r:['Na','H2O'],p:['NaOH','H2'],cond:'',note:'剧烈反应'},
+ {r:['Cl2','Na'],p:['NaCl'],cond:'点燃',note:'化合'},
+ {r:['H2','Cl2'],p:['HCl'],cond:'点燃',note:'苍白色火焰'},
+ {r:['Fe^3+','OH^-'],p:['Fe(OH)3'],cond:'',note:'红褐色沉淀'},
+ {r:['H^+','OH^-'],p:['H2O'],cond:'',note:'中和反应离子式'},
+];
+const keyOf=a=>a.slice().sort().join('|');
+function infer(src){
+  const s=src.replace(/->|→|＝/g,'=');
+  let reactants,products=null;
+  if(s.includes('=')){const [l,r]=splitEq(src);reactants=l;products=r;}
+  else reactants=splitSide(s);
+  const out=[];
+  if(products){
+    const b=balance(reactants,products);
+    if(b.err)return {list:[],msg:'给定两边无法配平：'+b.err};
+    return {list:[{L:reactants,R:products,coef:b.coef,cond:'',note:'用户给定，已验证可配平'}],msg:''};
+  }
+  const k=keyOf(reactants);
+  DB.forEach(e=>{if(keyOf(e.r)===k)out.push({L:e.r,R:e.p,cond:e.cond,note:e.note});});
+  let hc=false;
+  if(reactants.length===1){try{const ks=Object.keys(parseFormula(reactants[0])).filter(k=>k!=='__charge');hc=ks.includes('C')&&ks.includes('H')&&ks.every(k=>['C','H','O'].includes(k));}catch(e){}}
+  if(hc&&!out.length){
+    out.push({L:[reactants[0],'O2'],R:['CO2','H2O'],cond:'点燃',note:'烃/含氧衍生物完全燃烧通式'});
+  }
+  if(!out.length)return {list:[],msg:'规则库未收录该组合：无法判定能否反应（内置库覆盖中学常见反应，库外不瞎猜）。可尝试补全生成物后用「配平」验证元素守恒。'};
+  out.forEach(c=>{const b=balance(c.L,c.R);c.coef=b.err?null:b.coef;c.err=b.err;});
+  return {list:out,msg:''};
+}
+
+/* ---------- 原子可视化 ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+window.addEventListener('resize',resize);
+const COL={H:'#e8ecff',O:'#ff5d73',C:'#9aa7c7',N:'#4cc9f0',Fe:'#c98a4b',Cu:'#e0912f',Mg:'#b8c4e0',Al:'#aeb8d0',S:'#ffd166',P:'#f4a261',Cl:'#3ddc97',Na:'#b07fe0',Ca:'#8fd08f',K:'#d0a06f',Zn:'#9fb8c8',Mn:'#c77fae',Ag:'#dfe6f0',Ba:'#a0c070',I:'#9a7fd0',Br:'#c06040'};
+const colOf=el=>COL[el]||'#7f8db0';
+const RAD={H:.30,O:.42,C:.44,N:.42,Fe:.5,Cu:.5,Cl:.5,S:.5,P:.5};
+const radOf=el=>RAD[el]||.46;
+let view={rot:.6,tilt:.42,zoom:1};
+let atoms=[]; /* {el,x,y,z,side} */
+let anim={t:0,playing:true};
+function buildAtoms(L,R,coef){
+  atoms=[];
+  const put=(side,formula,count)=>{
+    const comp=parseFormula(formula);
+    for(let m=0;m<count;m++){
+      const entries=[];for(const k in comp)if(k!=='__charge')for(let i=0;i<comp[k];i++)entries.push(k);
+      const cx=side===0?-3.4:3.4, cy=(m-(count-1)/2)*2.2;
+      entries.forEach((el,i)=>{
+        const a=i*2.39996, r=.55+.28*Math.sqrt(i);
+        atoms.push({el,x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r*.8,z:Math.sin(i*1.7)*.6,side});
+      });
+    }
+  };
+  L.forEach((f,i)=>put(0,f,Math.min(coef[i],4)));
+  R.forEach((f,i)=>put(1,f,Math.min(coef[L.length+i],4)));
+}
+function project(p){
+  const cr=Math.cos(view.rot),sr=Math.sin(view.rot);
+  let x=p.x*cr-p.z*sr, z=p.x*sr+p.z*cr, y=p.y;
+  const ct=Math.cos(view.tilt),st=Math.sin(view.tilt);
+  let y2=y*ct-z*st, z2=y*st+z*ct;
+  const s=view.zoom*Math.min(W,H)/11;
+  return {x:W/2+x*s,y:H/2+y2*s,d:z2};
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  const g=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)/1.2);
+  g.addColorStop(0,'#101a38');g.addColorStop(1,'#0b1020');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(143,160,201,.5)';ctx.font='12px "Microsoft YaHei"';
+  ctx.fillText('反应物',18,H-16);ctx.fillText('生成物',W-64,H-16);
+  const t=anim.t;
+  const pts=atoms.map((a,i)=>{
+    const wob=Math.sin(t*.001+i)*.05;
+    const p=project({x:a.x+wob,y:a.y+Math.cos(t*.0013+i*2)*.05,z:a.z});
+    return {a,p};
+  }).sort((u,v)=>u.p.d-v.p.d);
+  pts.forEach(({a,p})=>{
+    const r=radOf(a.el)*view.zoom*Math.min(W,H)/11*(1+p.d*.06);
+    const gg=ctx.createRadialGradient(p.x-r*.35,p.y-r*.35,r*.1,p.x,p.y,r);
+    gg.addColorStop(0,'#ffffff');gg.addColorStop(.25,colOf(a.el));gg.addColorStop(1,'rgba(10,14,30,.9)');
+    ctx.globalAlpha=.92;
+    ctx.beginPath();ctx.arc(p.x,p.y,Math.max(r,2),0,7);ctx.fillStyle=gg;ctx.fill();
+    ctx.globalAlpha=1;
+    if(r>9){ctx.fillStyle='#0b1020';ctx.font='bold '+Math.round(r*.9)+'px Consolas';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(a.el,p.x,p.y+1);ctx.textAlign='left';ctx.textBaseline='alphabetic';}
+  });
+  /* 中央箭头 */
+  ctx.strokeStyle='rgba(247,37,133,.8)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(W/2-26,H/2);ctx.lineTo(W/2+18,H/2);ctx.lineTo(W/2+8,H/2-7);ctx.moveTo(W/2+18,H/2);ctx.lineTo(W/2+8,H/2+7);ctx.stroke();
+  if(anim.playing)anim.t+=16;
+  requestAnimationFrame(draw);
+}
+/* 触摸/鼠标视角 */
+let drag=null,pinch=null,lastTap=0;
+function pos(e){const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
+cv.addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY};});
+window.addEventListener('mousemove',e=>{if(!drag)return;view.rot+=(e.clientX-drag.x)*.006;view.tilt=Math.max(-1.2,Math.min(1.2,view.tilt+(e.clientY-drag.y)*.005));drag={x:e.clientX,y:e.clientY};});
+window.addEventListener('mouseup',()=>drag=null);
+cv.addEventListener('wheel',e=>{e.preventDefault();view.zoom=Math.max(.4,Math.min(4,view.zoom*(e.deltaY<0?1.1:0.9)));},{passive:false});
+cv.addEventListener('touchstart',e=>{e.preventDefault();
+ if(e.touches.length===1){const [x,y]=pos(e.touches[0]);drag={x,y};
+   const now=Date.now();if(now-lastTap<350)view={rot:.6,tilt:.42,zoom:1};lastTap=now;}
+ else if(e.touches.length===2){drag=null;pinch=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);}
+},{passive:false});
+cv.addEventListener('touchmove',e=>{e.preventDefault();
+ if(e.touches.length===1&&drag){const [x,y]=pos(e.touches[0]);view.rot+=(x-drag.x)*.006;view.tilt=Math.max(-1.2,Math.min(1.2,view.tilt+(y-drag.y)*.005));drag={x,y};}
+ else if(e.touches.length===2&&pinch){const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);view.zoom=Math.max(.4,Math.min(4,view.zoom*d/pinch));pinch=d;}
+},{passive:false});
+cv.addEventListener('touchend',e=>{e.preventDefault();if(e.touches.length===0){drag=null;pinch=null;}},{passive:false});
+
+/* ---------- 主流程 ---------- */
+let cur=null;
+function showMsg(t,err){const m=$('msg');m.textContent=t||'';m.className=err?'err':'';}
+function renderTable(keys,comps,coef,nL){
+  const tbl=$('atomTbl');
+  if(!keys.length){tbl.hidden=true;return;}
+  let html='<tr><th>元素/电荷</th><th>左边</th><th>右边</th><th>守恒</th></tr>';
+  keys.forEach(k=>{
+    let l=0,r=0;
+    comps.forEach((c,j)=>{const v=(c[k]||0)*coef[j];if(j<nL)l+=v;else r+=v;});
+    html+='<tr><td>'+(k==='__charge'?'电荷':k)+'</td><td>'+l+'</td><td>'+r+'</td><td class="'+(l===r?'ok':'')+'">'+(l===r?'✓':'✗')+'</td></tr>';
+  });
+  tbl.innerHTML=html;tbl.hidden=false;
+}
+function doBalance(src){
+  let L,R;
+  try{[L,R]=splitEq(src);}catch(e){showMsg(e.message,true);$('eqOut').textContent='—';$('badges').innerHTML='';$('atomTbl').hidden=true;return;}
+  if(!L.length||!R.length){showMsg('两边都要有物质',true);return;}
+  let b;
+  try{b=balance(L,R);}catch(e){showMsg('解析失败：'+e.message,true);return;}
+  if(b.err){showMsg(b.err,true);$('eqOut').textContent='—';$('badges').innerHTML='<span class="badge bad">不成立</span>';$('atomTbl').hidden=true;cur=null;return;}
+  cur={L,R,coef:b.coef};
+  $('eqOut').innerHTML=eqHTML(L,R,b.coef);
+  const type=reactionType(L,R);
+  $('badges').innerHTML='<span class="badge ok">已配平</span><span class="badge">'+type+'</span><span class="badge">系数和 '+b.coef.reduce((a,x)=>a+x,0)+'</span>';
+  showMsg('');
+  renderTable(b.keys,b.comps,b.coef,L.length);
+  buildAtoms(L,R,b.coef);
+  $('hud').textContent='原子可视化 · '+type+' · 原子 '+atoms.length;
+}
+function doInfer(){
+  const res=infer($('infIn').value);
+  const box=$('inferOut');
+  if(res.msg&&!res.list.length){box.innerHTML='<div class="cand"><div class="t">判定</div><div class="e" style="font-size:13px;color:var(--warn)">'+res.msg+'</div></div>';return;}
+  box.innerHTML=res.list.map((c,i)=>{
+    const eq=c.coef?eqHTML(c.L,c.R,c.coef,'→'):(c.L.join(' + ')+' → '+c.R.join(' + '));
+    return '<div class="cand"><div class="t">'+(c.cond?'条件：'+c.cond+' · ':'')+c.note+(c.err?' · '+c.err:'')+'</div><div class="e">'+eq+'</div><button data-i="'+i+'">载入并配平</button></div>';
+  }).join('');
+  box.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{
+    const c=res.list[+btn.dataset.i];
+    const src=c.L.join('+')+'='+c.R.join('+');
+    $('eqIn').value=src;doBalance(src);
+  }));
+}
+const CHIPS=['Fe+O2=Fe3O4','H2+O2=H2O','CH4+O2=CO2+H2O','CaCO3=CaO+CO2','HCl+NaOH=NaCl+H2O','Fe+CuSO4=FeSO4+Cu','KMnO4=K2MnO4+MnO2+O2','CO2+Ca(OH)2=CaCO3+H2O','CuSO4·5H2O=CuSO4+H2O','Fe^3++OH^-=Fe(OH)3'];
+CHIPS.forEach(c=>{const b=document.createElement('button');b.textContent=c;b.addEventListener('click',()=>{$('eqIn').value=c;doBalance(c);});$('chips').appendChild(b);});
+$('bBal').addEventListener('click',()=>doBalance($('eqIn').value));
+$('bClr').addEventListener('click',()=>{$('eqIn').value='';$('eqOut').textContent='—';$('badges').innerHTML='';$('atomTbl').hidden=true;showMsg('');atoms=[];cur=null;});
+$('bInf').addEventListener('click',doInfer);
+$('bShot').addEventListener('click',()=>{const a=document.createElement('a');a.download='chemlab.png';a.href=cv.toDataURL('image/png');a.click();});
+$('bLink').addEventListener('click',()=>{const src=$('eqIn').value;const u=location.origin+location.pathname+'#eq='+encodeURIComponent(src);navigator.clipboard&&navigator.clipboard.writeText(u);showMsg('种子链接已复制：'+u);});
+$('bReset').addEventListener('click',()=>view={rot:.6,tilt:.42,zoom:1});
+$('panelBtn').addEventListener('click',()=>{document.body.classList.toggle('panelHide');resize();});
+if(location.hash.startsWith('#eq=')){try{$('eqIn').value=decodeURIComponent(location.hash.slice(4));}catch(e){}}
+resize();
+doBalance($('eqIn').value);
+doInfer();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
